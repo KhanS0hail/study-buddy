@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Study Buddy - AI Learning Assistant</title>
+  
+  <!-- Load custom CSS styling -->
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- Load React 18 & ReactDOM 18 from CDN -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Load Babel (allows browser to translate JSX React code on the fly!) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Load Axios for backend API connection -->
+  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+</head>
+<body>
+  <!-- React App mount point -->
+  <div id="root"></div>
+
+  <!-- Inline React App Script (Compiled by Babel on-the-fly) -->
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // 1. Sidebar Component (pure inline SVGs)
+    function Sidebar({ documents, selectedDocId, onSelectDoc, onDeleteDoc, children }) {
+      return (
+        <aside className="sidebar">
+          <div className="sidebar-section">
+            <h3>Study Materials</h3>
+            
+            {documents.length === 0 ? (
+              /* Empty State */
+              <div className="document-list-placeholder">
+                <svg className="placeholder-icon" viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                  <polyline points="10 9 9 9 8 9"></polyline>
+                </svg>
+                <p>No documents uploaded yet</p>
+              </div>
+            ) : (
+              /* Document List */
+              <div className="document-list">
+                {documents.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className={`document-item ${selectedDocId === doc.id ? 'active' : ''}`}
+                    onClick={() => onSelectDoc(doc.id)}
+                  >
+                    <svg className="doc-icon" viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <line x1="16" y1="13" x2="8" y2="13"></line>
+                      <line x1="16" y1="17" x2="8" y2="17"></line>
+                      <polyline points="10 9 9 9 8 9"></polyline>
+                    </svg>
+                    <div className="doc-info">
+                      <span className="doc-name" title={doc.name}>
+                        {doc.name}
+                      </span>
+                      <span className="doc-size">{doc.size}</span>
+                    </div>
+                    
+                    {/* Delete button */}
+                    <button
+                      className="delete-doc-btn"
+                      onClick={(e) => onDeleteDoc(doc.id, e)}
+                      title="Remove document"
+                    >
+                      <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                        <line x1="10" y1="11" x2="10" y2="17"></line>
+                        <line x1="14" y1="11" x2="14" y2="17"></line>
+                      </svg>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Footer Section */}
+          <div className="sidebar-footer">
+            {children}
+          </div>
+        </aside>
+      );
+    }
+
+    // 2. Upload Area Component
+    function UploadArea({ onFileUpload }) {
+      const fileInputRef = React.useRef(null);
+      const [isDragging, setIsDragging] = useState(false);
+      const [isUploading, setIsUploading] = useState(false);
+
+      const handleClick = () => {
+        if (!isUploading) {
+          fileInputRef.current.click();
+        }
+      };
+
+      const handleFileChange = (e) => {
+        const files = e.target.files;
+        if (files.length > 0) {
+          processFile(files[0]);
+        }
+      };
+
+      const handleDragOver = (e) => {
+        e.preventDefault();
+        if (!isUploading) {
+          setIsDragging(true);
+        }
+      };
+
+      const handleDragLeave = () => {
+        setIsDragging(false);
+      };
+
+      const handleDrop = (e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        if (isUploading) return;
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+          processFile(files[0]);
+        }
+      };
+
+      const processFile = async (file) => {
+        if (file.type !== "application/pdf") {
+          alert("Only PDF files are allowed!");
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", file);
+
+        try {
+          setIsUploading(true);
+          const response = await axios.post("/api/documents/upload", formData, {
+            headers: {
+              "Content-Type": "multipart/form-data"
+            }
+          });
+          
+          onFileUpload({
+            id: response.data.filename,
+            name: response.data.filename,
+            size: response.data.size
+          });
+        } catch (error) {
+          console.error("File upload failed:", error);
+          alert(error.response?.data?.detail || "Failed to upload document.");
+        } finally {
+          setIsUploading(false);
+        }
+      };
+
+      return (
+        <div 
+          className={`upload-placeholder ${isDragging ? 'dragging' : ''} ${isUploading ? 'uploading' : ''}`}
+          onClick={handleClick}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          style={isUploading ? { cursor: 'wait', opacity: 0.7 } : {}}
+        >
+          <input 
+            type="file" 
+            ref={fileInputRef} 
+            style={{ display: 'none' }} 
+            accept=".pdf"
+            onChange={handleFileChange}
+            disabled={isUploading}
+          />
+          
+          {isUploading ? (
+            <svg className="upload-icon loading-spin" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="12" y1="2" x2="12" y2="6"></line>
+              <line x1="12" y1="18" x2="12" y2="22"></line>
+              <line x1="4.93" y1="4.93" x2="7.76" y2="7.76"></line>
+              <line x1="16.24" y1="16.24" x2="19.07" y2="19.07"></line>
+              <line x1="2" y1="12" x2="6" y2="12"></line>
+              <line x1="18" y1="12" x2="22" y2="12"></line>
+              <line x1="4.93" y1="19.07" x2="7.76" y2="16.24"></line>
+              <line x1="16.24" y1="7.76" x2="19.07" y2="4.93"></line>
+            </svg>
+          ) : (
+            <svg className="upload-icon" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="16 16 12 12 8 16"></polyline>
+              <line x1="12" y1="12" x2="12" y2="21"></line>
+              <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"></path>
+              <polyline points="16 16 12 12 8 16"></polyline>
+            </svg>
+          )}
+          
+          <span>
+            {isUploading 
+              ? "Parsing PDF..." 
+              : isDragging 
+                ? "Drop your PDF!" 
+                : "Upload PDF Document"
+            }
+          </span>
+        </div>
+      );
+    }
+
+    // 3. Main App Component
+    function App() {
+      const [backendStatus, setBackendStatus] = useState('disconnected');
+      const [documents, setDocuments] = useState([]);
+      const [selectedDocId, setSelectedDocId] = useState(null);
+
+      const [chatHistories, setChatHistories] = useState({});
+      const [inputText, setInputText] = useState('');
+      const messagesEndRef = React.useRef(null);
+
+      const messages = selectedDocId ? (chatHistories[selectedDocId] || []) : [];
+
+      useEffect(() => {
+        const initApp = async () => {
+          try {
+            await axios.get("/health");
+            setBackendStatus('connected');
+            
+            const response = await axios.get("/api/documents/");
+            setDocuments(response.data);
+            
+            if (response.data.length > 0) {
+              setSelectedDocId(response.data[0].id);
+            }
+          } catch (error) {
+            setBackendStatus('disconnected');
+            console.error("Initialization failed:", error);
+          }
+        };
+        initApp();
+      }, []);
+
+      useEffect(() => {
+        if (messagesEndRef.current) {
+          messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+        }
+      }, [chatHistories, selectedDocId]);
+
+      const handleFileUpload = (newDoc) => {
+        setDocuments((prev) => {
+          if (prev.some(doc => doc.id === newDoc.id)) return prev;
+          return [...prev, newDoc];
+        });
+        setSelectedDocId(newDoc.id);
+
+        setChatHistories((prev) => ({
+          ...prev,
+          [newDoc.id]: prev[newDoc.id] || []
+        }));
+      };
+
+      const handleSelectDoc = (id) => {
+        setSelectedDocId(id);
+      };
+
+      const handleDeleteDoc = async (id, e) => {
+        e.stopPropagation();
+        if (!confirm(`Are you sure you want to remove '${id}' from database?`)) return;
+        
+        try {
+          await axios.delete(`/api/documents/${id}`);
+          setDocuments((prev) => prev.filter((doc) => doc.id !== id));
+          setChatHistories((prev) => {
+            const updated = { ...prev };
+            delete updated[id];
+            return updated;
+          });
+          
+          if (selectedDocId === id) {
+            setSelectedDocId(null);
+          }
+        } catch (error) {
+          console.error("Failed to delete document:", error);
+          alert("Failed to delete document from backend database.");
+        }
+      };
+
+      const handleSendMessage = async (e) => {
+        if (e) e.preventDefault();
+        if (!inputText.trim() || !selectedDocId) return;
+
+        const userMsg = {
+          id: "user-" + Date.now(),
+          sender: 'user',
+          text: inputText
+        };
+
+        setChatHistories((prev) => ({
+          ...prev,
+          [selectedDocId]: [...(prev[selectedDocId] || []), userMsg]
+        }));
+        
+        const questionText = inputText;
+        setInputText('');
+
+        const thinkingId = "thinking-" + Date.now();
+        setChatHistories((prev) => ({
+          ...prev,
+          [selectedDocId]: [...(prev[selectedDocId] || []), {
+            id: thinkingId,
+            sender: 'bot',
+            text: 'Thinking...',
+            isThinking: true
+          }]
+        }));
+
+        try {
+          const response = await axios.post("/api/chat/", {
+            question: questionText,
+            filename: selectedDocId
+          });
+          
+          const botMsg = {
+            id: "bot-" + Date.now(),
+            sender: 'bot',
+            text: response.data.answer
+          };
+          
+          setChatHistories((prev) => {
+            const currentHistory = prev[selectedDocId] || [];
+            const filtered = currentHistory.filter(m => m.id !== thinkingId);
+            return {
+              ...prev,
+              [selectedDocId]: [...filtered, botMsg]
+            };
+          });
+        } catch (error) {
+          console.error("Chat API failed:", error);
+          const errorMsg = {
+            id: "error-" + Date.now(),
+            sender: 'bot',
+            text: "Error: Failed to retrieve an answer from the AI server."
+          };
+          
+          setChatHistories((prev) => {
+            const currentHistory = prev[selectedDocId] || [];
+            const filtered = currentHistory.filter(m => m.id !== thinkingId);
+            return {
+              ...prev,
+              [selectedDocId]: [...filtered, errorMsg]
+            };
+          });
+        }
+      };
+
+      return (
+        <div className="app-layout">
+          {/* Top Navbar */}
+          <header className="navbar">
+            <div className="navbar-logo">
+              <svg className="logo-icon" viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+              </svg>
+              <span>Study Buddy</span>
+            </div>
+            
+            <div className="navbar-status">
+              <span className={`status-badge ${backendStatus}`}>
+                <span className="status-dot"></span>
+                {backendStatus === 'connected' ? 'API Active' : 'Offline'}
+              </span>
+            </div>
+          </header>
+
+          {/* Workspace */}
+          <div className="workspace">
+            <Sidebar
+              documents={documents}
+              selectedDocId={selectedDocId}
+              onSelectDoc={handleSelectDoc}
+              onDeleteDoc={handleDeleteDoc}
+            >
+              <UploadArea onFileUpload={handleFileUpload} />
+            </Sidebar>
+
+            <main className="chat-container">
+              <div className="chat-header">
+                <h2>AI Learning Assistant</h2>
+                <p>
+                  {selectedDocId 
+                    ? `Studying: ${documents.find(d => d.id === selectedDocId)?.name || 'Document'}`
+                    : 'Select a document on the left and ask questions to start studying.'
+                  }
+                </p>
+              </div>
+              
+              {messages.length === 0 ? (
+                <div className="chat-messages-placeholder">
+                  <div className="welcome-message">
+                    <span className="welcome-tag">Ready to learn?</span>
+                    <h1>What are we studying today?</h1>
+                    <p>
+                      Drop your research papers, homework assignments, or textbook chapters in the panel on the left. 
+                      I will break down complex concepts, summarize paragraphs, and cite my sources directly from your uploads.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="chat-messages">
+                  {messages.map((msg) => (
+                    <div key={msg.id} className={`message-bubble ${msg.sender}`}>
+                      <span className="message-sender">
+                        {msg.sender === 'user' ? 'You' : 'Study Buddy'}
+                      </span>
+                      <p style={msg.isThinking ? { fontStyle: 'italic', opacity: 0.7 } : {}}>{msg.text}</p>
+                    </div>
+                  ))}
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+
+              <form className="chat-input-bar" onSubmit={handleSendMessage}>
+                <input 
+                  type="text" 
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  placeholder={
+                    selectedDocId 
+                      ? "Ask a question about the selected document..." 
+                      : "Upload or select a document first to ask questions..."
+                  } 
+                  disabled={selectedDocId === null} 
+                />
+                <button 
+                  type="submit"
+                  className="send-btn" 
+                  disabled={selectedDocId === null || !inputText.trim()}
+                  style={{
+                    opacity: selectedDocId && inputText.trim() ? 1 : 0.6,
+                    cursor: selectedDocId && inputText.trim() ? 'pointer' : 'not-allowed'
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="22" y1="2" x2="11" y2="13"></line>
+                    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                  </svg>
+                </button>
+              </form>
+            </main>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
