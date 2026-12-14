@@ -1,11 +1,13 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional
 from dotenv import load_dotenv
 import logging
 import os
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 from pdf_parser import extract_text_from_pdf, chunk_text
 from vector_db import get_vector_store, save_vector_store
@@ -62,25 +64,34 @@ async def upload_document(file: UploadFile = File(...)):
     if file.content_type != "application/pdf":
         raise HTTPException(status_code=400, detail="Only PDF files are allowed.")
         
-    if file.size > MAX_FILE_SIZE:
+    if file.size is not None and file.size > MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File is too large. Maximum size is 10MB.")
 
     file_bytes = await file.read()
+    file_size = len(file_bytes)
+    if file_size > MAX_FILE_SIZE:
+        raise HTTPException(status_code=400, detail="File is too large. Maximum size is 10MB.")
     
     try:
         extracted_text = extract_text_from_pdf(file_bytes)
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to read PDF file.")
 
+    if not extracted_text or not extracted_text.strip():
+        raise HTTPException(status_code=400, detail="No readable text found in this PDF (it may be scanned or image-only).")
+
     try:
         chunks = chunk_text(extracted_text)
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to process text chunks.")
 
+    if not chunks:
+        raise HTTPException(status_code=400, detail="Could not extract text chunks from this PDF.")
+
     try:
         vector_store = get_vector_store()
-        size_in_mb = file.size / (1024 * 1024)
-        size_str = f"{size_in_mb:.2f} MB" if size_in_mb > 0.1 else f"{file.size / 1024:.0f} KB"
+        size_in_mb = file_size / (1024 * 1024)
+        size_str = f"{size_in_mb:.2f} MB" if size_in_mb > 0.1 else f"{file_size / 1024:.0f} KB"
         
         metadatas = [{"filename": file.filename, "size": size_str} for _ in chunks]
         vector_store.add_texts(texts=chunks, metadatas=metadatas)
@@ -124,5 +135,11 @@ async def chat_with_document(request: ChatRequest):
         raise HTTPException(status_code=500, detail=f"Failed to generate answer: {str(e)}")
 
 # --- STATIC FILES (Frontend UI) ---
-# Mount the root directory to serve index.html at http://localhost:8000/
-app.mount("/", StaticFiles(directory=".", html=True), name="static")
+# Serve only index.html and style.css explicitly so backend source/data files stay private
+@app.get("/", include_in_schema=False)
+def serve_index():
+    return FileResponse(os.path.join(BASE_DIR, "index.html"))
+
+@app.get("/style.css", include_in_schema=False)
+def serve_css():
+    return FileResponse(os.path.join(BASE_DIR, "style.css"), media_type="text/css")

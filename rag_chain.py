@@ -1,4 +1,5 @@
 import os
+import re
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -16,8 +17,9 @@ def get_llm():
     load_dotenv(override=True)
     groq_key = os.getenv("GROQ_API_KEY")
     if groq_key:
-        logger.info("Using Groq LLM (llama-3.3-70b-versatile).")
-        return ChatGroq(model_name="llama-3.3-70b-versatile", temperature=0, groq_api_key=groq_key)
+        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        logger.info(f"Using Groq LLM ({groq_model}).")
+        return ChatGroq(model_name=groq_model, temperature=0, groq_api_key=groq_key)
     else:
         logger.info("Using Gemini Fallback LLM (gemma-4-31b-it).")
         return ChatGoogleGenerativeAI(model="gemma-4-31b-it", temperature=0)
@@ -27,7 +29,7 @@ def generate_rag_answer(question: str, filename: str = None) -> str:
     Orchestrates vector database retrieval and LLM prompt generation to answer questions.
     """
     vector_store = get_vector_store()
-    retriever = SimpleRetriever(vector_store=vector_store, k=3, filename=filename)
+    retriever = SimpleRetriever(vector_store=vector_store, k=5, filename=filename)
     llm = get_llm()
 
     template = """You are a helpful study assistant. Use the following pieces of retrieved context from the user's documents to answer the question. 
@@ -60,4 +62,5 @@ Helpful Answer:"""
     if isinstance(result_text, list):
         result_text = result_text[-1].get("text", "")
 
+    result_text = re.sub(r"<think>.*?</think>", "", str(result_text), flags=re.DOTALL)
     return result_text.strip()

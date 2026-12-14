@@ -2,7 +2,7 @@
 
 Study Buddy is a lightweight, high-performance Retrieval-Augmented Generation (RAG) platform that allows users to upload PDF documents and ask questions in real-time.
 
-Powered by **Groq LLaMA 3.3 70B**, **Google Gemini Embeddings**, and **FastAPI**.
+Powered by **Groq (`openai/gpt-oss-120b`)**, **Google Gemini Embeddings**, and **FastAPI**.
 
 ---
 
@@ -10,7 +10,7 @@ Powered by **Groq LLaMA 3.3 70B**, **Google Gemini Embeddings**, and **FastAPI**
 
 - 📄 **PDF Upload & Chunking:** Processes PDF files using `PyPDF` and `RecursiveCharacterTextSplitter`.
 - 🔍 **Document-Isolated RAG:** Select any uploaded document in the sidebar to restrict vector search context to that file.
-- ⚡ **Groq LLaMA 3 Inference:** Instant responses powered by Groq's high-speed LPU infrastructure.
+- ⚡ **Groq Inference:** Instant responses powered by Groq's high-speed LPU infrastructure.
 - 🎨 **Modern React UI:** Dark-mode glassmorphic single-page UI built with React 18 & Vanilla CSS.
 - 🚀 **Unified FastAPI Server:** Serves both REST endpoints and frontend static files on a single port.
 

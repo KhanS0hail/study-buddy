@@ -7,10 +7,12 @@ import numpy as np
 import pickle
 import os
 import logging
+import threading
 
 logger = logging.getLogger("uvicorn")
 
 PICKLE_DB_PATH = os.path.join(os.path.dirname(__file__), "vector_store.pkl")
+_store_lock = threading.Lock()
 
 def get_embedding_model():
     """
@@ -36,7 +38,8 @@ class SimpleVectorStore:
     def add_texts(self, texts: List[str], metadatas: List[dict] = None):
         if not texts:
             return
-        new_embeddings = self.embedding_model.embed_documents(texts)
+        raw_embeddings = self.embedding_model.embed_documents(texts)
+        new_embeddings = [list(map(float, emb)) for emb in raw_embeddings]
         self.texts.extend(texts)
         self.embeddings.extend(new_embeddings)
         if metadatas:
@@ -47,7 +50,7 @@ class SimpleVectorStore:
     def similarity_search(self, query: str, k: int = 3, filename: str = None) -> List[Document]:
         if not self.embeddings:
             return []
-        query_vector = self.embedding_model.embed_query(query)
+        query_vector = np.asarray(list(map(float, self.embedding_model.embed_query(query))), dtype=float)
         
         similarities = []
         indices = []
@@ -83,29 +86,41 @@ class SimpleRetriever(BaseRetriever):
 
 def get_vector_store() -> SimpleVectorStore:
     embedding_model = get_embedding_model()
-    if os.path.exists(PICKLE_DB_PATH):
-        try:
-            with open(PICKLE_DB_PATH, "rb") as f:
-                data = pickle.load(f)
-            store = SimpleVectorStore(embedding_model)
-            store.texts = data.get("texts", [])
-            store.embeddings = data.get("embeddings", [])
-            store.metadatas = data.get("metadatas", [])
-            logger.info(f"Loaded vector store with {len(store.texts)} text chunks.")
-            return store
-        except Exception as e:
-            logger.error(f"Failed to load vector store: {e}. Creating new store.")
+    with _store_lock:
+        if os.path.exists(PICKLE_DB_PATH):
+            try:
+                with open(PICKLE_DB_PATH, "rb") as f:
+                    data = pickle.load(f)
+                store = SimpleVectorStore(embedding_model)
+                store.texts = data.get("texts", [])
+                store.embeddings = data.get("embeddings", [])
+                store.metadatas = data.get("metadatas", [])
+                logger.info(f"Loaded vector store with {len(store.texts)} text chunks.")
+                return store
+            except Exception as e:
+                logger.error(f"Failed to load vector store: {e}. Creating new store.")
     return SimpleVectorStore(embedding_model)
 
 def save_vector_store(store: SimpleVectorStore):
-    try:
-        data = {
-            "texts": store.texts,
-            "embeddings": store.embeddings,
-            "metadatas": store.metadatas
-        }
-        with open(PICKLE_DB_PATH, "wb") as f:
-            pickle.dump(data, f)
-        logger.info("Saved vector store to disk successfully.")
-    except Exception as e:
-        logger.error(f"Failed to save vector store: {e}")
+    tmp_path = f"{PICKLE_DB_PATH}.tmp"
+    with _store_lock:
+        try:
+            data = {
+                "texts": store.texts,
+                "embeddings": [list(map(float, emb)) for emb in store.embeddings],
+                "metadatas": store.metadatas
+            }
+            with open(tmp_path, "wb") as f:
+                pickle.dump(data, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, PICKLE_DB_PATH)
+            logger.info("Saved vector store to disk successfully.")
+        except Exception as e:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            logger.error(f"Failed to save vector store: {e}")
+            raise e

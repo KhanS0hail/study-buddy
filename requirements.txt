@@ -1,6 +1,7 @@
 fastapi
 uvicorn
 pypdf
+python-multipart
 langchain
 langchain-community
 langchain-core==0.1.53

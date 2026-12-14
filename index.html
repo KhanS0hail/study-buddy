@@ -17,6 +17,10 @@
   
   <!-- Load Axios for backend API connection -->
   <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+
+  <!-- Load Marked & DOMPurify for safe Markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
 </head>
 <body>
   <!-- React App mount point -->
@@ -25,6 +29,18 @@
   <!-- Inline React App Script (Compiled by Babel on-the-fly) -->
   <script type="text/babel">
     const { useState, useEffect } = React;
+
+    function renderMarkdown(text) {
+      if (!text) return '';
+      if (window.marked && window.DOMPurify) {
+        if (typeof window.marked.setOptions === 'function') {
+          window.marked.setOptions({ gfm: true, breaks: true });
+        }
+        const rawHtml = window.marked.parse(text);
+        return window.DOMPurify.sanitize(rawHtml);
+      }
+      return null;
+    }
 
     // 1. Sidebar Component (pure inline SVGs)
     function Sidebar({ documents, selectedDocId, onSelectDoc, onDeleteDoc, children }) {
@@ -343,10 +359,11 @@
           });
         } catch (error) {
           console.error("Chat API failed:", error);
+          const detail = error.response?.data?.detail;
           const errorMsg = {
             id: "error-" + Date.now(),
             sender: 'bot',
-            text: "Error: Failed to retrieve an answer from the AI server."
+            text: detail ? `Error: ${detail}` : "Error: Failed to retrieve an answer from the AI server."
           };
           
           setChatHistories((prev) => {
@@ -415,14 +432,28 @@
                 </div>
               ) : (
                 <div className="chat-messages">
-                  {messages.map((msg) => (
-                    <div key={msg.id} className={`message-bubble ${msg.sender}`}>
-                      <span className="message-sender">
-                        {msg.sender === 'user' ? 'You' : 'Study Buddy'}
-                      </span>
-                      <p style={msg.isThinking ? { fontStyle: 'italic', opacity: 0.7 } : {}}>{msg.text}</p>
-                    </div>
-                  ))}
+                  {messages.map((msg) => {
+                    const markdownHtml =
+                      msg.sender === 'bot' && !msg.isThinking ? renderMarkdown(msg.text) : null;
+
+                    return (
+                      <div key={msg.id} className={`message-bubble ${msg.sender}`}>
+                        <span className="message-sender">
+                          {msg.sender === 'user' ? 'You' : 'Study Buddy'}
+                        </span>
+                        {markdownHtml !== null ? (
+                          <div
+                            className="message-content"
+                            dangerouslySetInnerHTML={{ __html: markdownHtml }}
+                          />
+                        ) : (
+                          <p style={msg.isThinking ? { fontStyle: 'italic', opacity: 0.7 } : { whiteSpace: 'pre-wrap' }}>
+                            {msg.text}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                   <div ref={messagesEndRef} />
                 </div>
               )}
